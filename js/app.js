@@ -1,6 +1,7 @@
 import { EPG_REFRESH_UI_MS } from './config.js';
 import { loadRadioCatalog } from './catalog.js';
 import { getStationEpgNow, loadRadioEpg } from './epg.js';
+import { FavoritesStore, getStationFavoriteKey } from './favorites.js';
 import { RadioPlayer } from './player.js';
 import { RadioUI } from './ui.js';
 
@@ -15,6 +16,10 @@ const player = new RadioPlayer((state) => {
   }
 });
 
+const favorites = new FavoritesStore((updatedKeys) => {
+  ui.setFavorites(updatedKeys);
+});
+
 const ui = new RadioUI({
   onSelectStation: (station) => {
     const current = player.getState();
@@ -23,6 +28,14 @@ const ui = new RadioUI({
     } else {
       player.playStation(station, 0);
     }
+  },
+  onToggleFavorite: (station) => {
+    const key = getStationFavoriteKey(station);
+    if (!key) {
+      return;
+    }
+    favorites.toggle(key);
+    ui.setFavorites(favorites.getAll());
   },
   onTogglePlay: () => {
     player.togglePlayPause();
@@ -40,6 +53,8 @@ const ui = new RadioUI({
     bootstrap({ forceRefresh: true });
   },
 });
+
+ui.setFavorites(favorites.getAll());
 
 /**
  * Carga catálogo y EPG en paralelo sin bloquear el listado principal.

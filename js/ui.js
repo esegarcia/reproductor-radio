@@ -1,4 +1,5 @@
 import { getStationEpgNow } from './epg.js';
+import { getStationFavoriteKey } from './favorites.js';
 import {
   clearChildren,
   createEl,
@@ -57,6 +58,7 @@ export class RadioUI {
   /**
    * @param {{
    *   onSelectStation: (station: any) => void,
+   *   onToggleFavorite: (station: any) => void,
    *   onTogglePlay: () => void,
    *   onSelectOption: (index: number) => void,
    *   onVolumeChange: (volume: number) => void,
@@ -69,6 +71,9 @@ export class RadioUI {
 
     this.searchInput = /** @type {HTMLInputElement} */ (document.getElementById('search-input'));
     this.searchClearBtn = /** @type {HTMLButtonElement} */ (document.getElementById('search-clear'));
+    this.favoritesFilterBtn = /** @type {HTMLButtonElement} */ (
+      document.getElementById('favorites-filter')
+    );
     this.stationCountEl = /** @type {HTMLElement} */ (document.getElementById('station-count'));
     this.statusBannerEl = /** @type {HTMLElement} */ (document.getElementById('catalog-status'));
     this.stationListEl = /** @type {HTMLElement} */ (document.getElementById('station-list'));
@@ -84,6 +89,9 @@ export class RadioUI {
     this.playerEpgCurrentEl = /** @type {HTMLElement} */ (document.getElementById('player-epg-current'));
     this.playerEpgNextEl = /** @type {HTMLElement} */ (document.getElementById('player-epg-next'));
     this.playerErrorEl = /** @type {HTMLElement} */ (document.getElementById('player-error'));
+    this.playerFavoriteBtn = /** @type {HTMLButtonElement} */ (
+      document.getElementById('player-favorite-toggle')
+    );
     this.playToggleBtn = /** @type {HTMLButtonElement} */ (document.getElementById('player-play-toggle'));
     this.sourceWrapEl = /** @type {HTMLElement} */ (document.getElementById('player-source-wrap'));
     this.sourceSelectEl = /** @type {HTMLSelectElement} */ (document.getElementById('player-source-select'));
@@ -95,9 +103,24 @@ export class RadioUI {
 
     /** @type {Array<any>} */
     this.stations = [];
-    /** @type {Map<string, { item: HTMLElement, button: HTMLButtonElement, epgEl: HTMLElement, station: any }>} */
+    /**
+     * @type {Map<string, {
+     *   item: HTMLElement,
+     *   card: HTMLElement,
+     *   playBtn: HTMLButtonElement,
+     *   favBtn: HTMLButtonElement,
+     *   epgEl: HTMLElement,
+     *   station: any,
+     *   favoriteKey: string
+     * }>}
+     */
     this.cardRefs = new Map();
+    /** @type {Set<string>} */
+    this.favoriteKeys = new Set();
+    this.favoritesOnly = false;
+    this.favoritesFilterLabelEl = null;
     this.activeStationId = null;
+    this.currentPlayerStation = null;
     this.lastRenderedPlayerStationId = null;
 
     this.initStaticIcons();
@@ -107,6 +130,16 @@ export class RadioUI {
   initStaticIcons() {
     clearChildren(this.searchClearBtn);
     this.searchClearBtn.append(createSvgIcon('close', 'icon-sm'));
+
+    clearChildren(this.favoritesFilterBtn);
+    this.favoritesFilterLabelEl = createEl('span', {}, 'Favoritas (0)');
+    this.favoritesFilterBtn.append(
+      createSvgIcon('star', 'icon-sm icon-star'),
+      this.favoritesFilterLabelEl
+    );
+
+    clearChildren(this.playerFavoriteBtn);
+    this.playerFavoriteBtn.append(createSvgIcon('star', 'icon-sm icon-star'));
 
     clearChildren(this.refreshBtn);
     this.refreshBtn.append(
@@ -119,6 +152,8 @@ export class RadioUI {
 
     this.renderPlayIcon(false);
     this.renderVolumeIcon(false, 0.85);
+    this.updateFavoritesFilterUi();
+    this.syncPlayerFavoriteButton();
   }
 
   bindEvents() {
@@ -139,8 +174,18 @@ export class RadioUI {
       this.searchInput.focus();
     });
 
+    this.favoritesFilterBtn.addEventListener('click', () => {
+      this.setFavoritesFilter(!this.favoritesOnly);
+    });
+
     this.refreshBtn.addEventListener('click', () => {
       this.handlers.onRefreshCatalog();
+    });
+
+    this.playerFavoriteBtn.addEventListener('click', () => {
+      if (this.currentPlayerStation) {
+        this.handlers.onToggleFavorite(this.currentPlayerStation);
+      }
     });
 
     this.playToggleBtn.addEventListener('click', () => {
@@ -216,6 +261,102 @@ export class RadioUI {
   }
 
   /**
+   * Actualiza atributos accesibles de un botón de favorito.
+   * @param {HTMLButtonElement} button
+   * @param {string} stationName
+   * @param {boolean} isFavorite
+   */
+  updateFavoriteButtonState(button, stationName, isFavorite) {
+    const label = isFavorite
+      ? `Quitar ${stationName} de favoritas`
+      : `Añadir ${stationName} a favoritas`;
+    button.setAttribute('aria-pressed', isFavorite ? 'true' : 'false');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+
+  /**
+   * Cuenta cuántas favoritas están disponibles en el catálogo cargado.
+   * @returns {number}
+   */
+  getAvailableFavoritesCount() {
+    if (this.stations.length === 0) {
+      return this.favoriteKeys.size;
+    }
+    let count = 0;
+    for (const ref of this.cardRefs.values()) {
+      if (ref.favoriteKey && this.favoriteKeys.has(ref.favoriteKey)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Actualiza etiqueta y estado accesible del filtro rápido "Solo favoritas".
+   */
+  updateFavoritesFilterUi() {
+    const favCount = this.getAvailableFavoritesCount();
+    this.favoritesFilterBtn.setAttribute('aria-pressed', this.favoritesOnly ? 'true' : 'false');
+    if (this.favoritesFilterLabelEl) {
+      this.favoritesFilterLabelEl.textContent = `Favoritas (${favCount})`;
+    }
+    const ariaLabel = this.favoritesOnly
+      ? `Mostrando solo emisoras favoritas (${favCount}). Pulsa para ver todas`
+      : `Mostrar solo emisoras favoritas (${favCount})`;
+    this.favoritesFilterBtn.setAttribute('aria-label', ariaLabel);
+    this.favoritesFilterBtn.title = this.favoritesOnly
+      ? 'Mostrar todas las emisoras'
+      : 'Mostrar solo favoritas';
+  }
+
+  /**
+   * Activa o desactiva el filtro rápido de emisoras favoritas.
+   * @param {boolean} active
+   */
+  setFavoritesFilter(active) {
+    this.favoritesOnly = Boolean(active);
+    this.updateFavoritesFilterUi();
+    this.applySearchFilter();
+  }
+
+  /**
+   * Sincroniza el botón de favorito de la barra inferior Now Playing.
+   */
+  syncPlayerFavoriteButton() {
+    if (!this.currentPlayerStation) {
+      this.playerFavoriteBtn.setAttribute('aria-pressed', 'false');
+      this.playerFavoriteBtn.setAttribute('aria-label', 'Añadir emisora actual a favoritas');
+      this.playerFavoriteBtn.title = 'Añadir a favoritas';
+      return;
+    }
+    const favKey = getStationFavoriteKey(this.currentPlayerStation);
+    const isFav = Boolean(favKey) && this.favoriteKeys.has(favKey);
+    this.updateFavoriteButtonState(
+      this.playerFavoriteBtn,
+      this.currentPlayerStation.name,
+      isFav
+    );
+  }
+
+  /**
+   * Sincroniza el estado de favoritos entre tarjetas, reproductor, contador y filtro.
+   * @param {Iterable<string>} favoriteKeys
+   */
+  setFavorites(favoriteKeys) {
+    this.favoriteKeys = new Set(favoriteKeys);
+
+    for (const ref of this.cardRefs.values()) {
+      const isFav = Boolean(ref.favoriteKey) && this.favoriteKeys.has(ref.favoriteKey);
+      this.updateFavoriteButtonState(ref.favBtn, ref.station.name, isFav);
+    }
+
+    this.syncPlayerFavoriteButton();
+    this.updateFavoritesFilterUi();
+    this.applySearchFilter();
+  }
+
+  /**
    * Renderiza todas las emisoras ordenadas alfabéticamente usando DocumentFragment.
    * @param {Array<any>} stations
    * @param {Map<string, Array<any>>} epgIndex
@@ -228,12 +369,19 @@ export class RadioUI {
     const fragment = document.createDocumentFragment();
 
     for (const station of stations) {
+      const favoriteKey = getStationFavoriteKey(station);
+      const isFavorite = Boolean(favoriteKey) && this.favoriteKeys.has(favoriteKey);
+
       const li = createEl('li', { class: 'station-item' });
-      const btn = createEl('button', {
-        type: 'button',
-        class: 'station-card',
-        'aria-pressed': 'false',
-      });
+      const card = createEl('div', { class: 'station-card' });
+
+      const playBtn = /** @type {HTMLButtonElement} */ (
+        createEl('button', {
+          type: 'button',
+          class: 'station-play-btn',
+          'aria-pressed': 'false',
+        })
+      );
 
       const logoEl = buildLogoElement(station.logo, station.name, 'station-logo');
       const infoEl = createEl('span', { class: 'station-info' });
@@ -247,24 +395,42 @@ export class RadioUI {
       );
 
       infoEl.append(nameEl, epgEl);
-      btn.append(logoEl, infoEl, badgeEl);
-      btn.addEventListener('click', () => {
+      playBtn.append(logoEl, infoEl, badgeEl);
+      playBtn.addEventListener('click', () => {
         this.handlers.onSelectStation(station);
       });
 
-      li.append(btn);
+      const favBtn = /** @type {HTMLButtonElement} */ (
+        createEl('button', {
+          type: 'button',
+          class: 'btn-favorite station-fav-btn',
+          'aria-pressed': 'false',
+        })
+      );
+      favBtn.append(createSvgIcon('star', 'icon-sm icon-star'));
+      this.updateFavoriteButtonState(favBtn, station.name, isFavorite);
+      favBtn.addEventListener('click', () => {
+        this.handlers.onToggleFavorite(station);
+      });
+
+      card.append(playBtn, favBtn);
+      li.append(card);
       fragment.append(li);
 
       this.cardRefs.set(station.id, {
         item: li,
-        button: btn,
+        card,
+        playBtn,
+        favBtn,
         epgEl,
         station,
+        favoriteKey,
       });
     }
 
     this.stationListEl.append(fragment);
     this.updateCardsEpg(epgIndex);
+    this.updateFavoritesFilterUi();
     this.applySearchFilter();
   }
 
@@ -287,7 +453,72 @@ export class RadioUI {
   }
 
   /**
-   * Filtra emisoras en tiempo real conservando los nodos DOM ya creados.
+   * Construye el estado vacío contextual usando exclusivamente createEl y textContent.
+   * @param {{ favoriteTotal: number, hasQuery: boolean }} context
+   */
+  renderEmptyState({ favoriteTotal, hasQuery }) {
+    clearChildren(this.emptyStateEl);
+
+    if (this.favoritesOnly && favoriteTotal === 0) {
+      const actionBtn = createEl(
+        'button',
+        { type: 'button', class: 'btn-ghost empty-state-action' },
+        'Ver todas las emisoras'
+      );
+      actionBtn.addEventListener('click', () => {
+        this.setFavoritesFilter(false);
+      });
+
+      this.emptyStateEl.append(
+        createSvgIcon('star', 'empty-state-icon'),
+        createEl('p', { class: 'empty-state-title' }, 'Aún no tienes emisoras favoritas.'),
+        createEl(
+          'p',
+          { class: 'empty-state-hint' },
+          'Pulsa el icono de estrella en cualquier emisora o en el reproductor para guardarla aquí.'
+        ),
+        actionBtn
+      );
+      return;
+    }
+
+    if (this.favoritesOnly && hasQuery) {
+      const actionBtn = createEl(
+        'button',
+        { type: 'button', class: 'btn-ghost empty-state-action' },
+        'Buscar en todas las emisoras'
+      );
+      actionBtn.addEventListener('click', () => {
+        this.setFavoritesFilter(false);
+      });
+
+      this.emptyStateEl.append(
+        createEl(
+          'p',
+          { class: 'empty-state-title' },
+          'Ninguna de tus emisoras favoritas coincide con tu búsqueda.'
+        ),
+        createEl(
+          'p',
+          { class: 'empty-state-hint' },
+          'Prueba con otro término o amplía la búsqueda al listado completo.'
+        ),
+        actionBtn
+      );
+      return;
+    }
+
+    this.emptyStateEl.append(
+      createEl(
+        'p',
+        { class: 'empty-state-title' },
+        'No se encontraron emisoras que coincidan con tu búsqueda.'
+      )
+    );
+  }
+
+  /**
+   * Filtra emisoras en tiempo real combinando texto y "Solo favoritas".
    */
   applySearchFilter() {
     const rawQuery = this.searchInput.value;
@@ -295,8 +526,15 @@ export class RadioUI {
     this.searchClearBtn.hidden = rawQuery.length === 0;
 
     let visibleCount = 0;
+    let favoriteTotal = 0;
     for (const ref of this.cardRefs.values()) {
-      const matches = !query || ref.station.searchKey.includes(query);
+      const isFav = Boolean(ref.favoriteKey) && this.favoriteKeys.has(ref.favoriteKey);
+      if (isFav) {
+        favoriteTotal += 1;
+      }
+      const matchesFav = !this.favoritesOnly || isFav;
+      const matchesQuery = !query || ref.station.searchKey.includes(query);
+      const matches = matchesFav && matchesQuery;
       ref.item.hidden = !matches;
       if (matches) {
         visibleCount += 1;
@@ -306,13 +544,25 @@ export class RadioUI {
     const total = this.stations.length;
     if (total === 0) {
       this.stationCountEl.textContent = '';
+    } else if (this.favoritesOnly && query) {
+      this.stationCountEl.textContent = `${visibleCount} de ${favoriteTotal} favoritas`;
+    } else if (this.favoritesOnly) {
+      this.stationCountEl.textContent = `${favoriteTotal} ${
+        favoriteTotal === 1 ? 'favorita' : 'favoritas'
+      }`;
     } else if (query) {
       this.stationCountEl.textContent = `${visibleCount} de ${total} emisoras`;
     } else {
       this.stationCountEl.textContent = `${total} emisoras`;
     }
 
-    this.emptyStateEl.hidden = total === 0 || visibleCount > 0;
+    if (total === 0 || visibleCount > 0) {
+      this.emptyStateEl.hidden = true;
+      clearChildren(this.emptyStateEl);
+    } else {
+      this.renderEmptyState({ favoriteTotal, hasQuery: Boolean(query) });
+      this.emptyStateEl.hidden = false;
+    }
   }
 
   renderPlayIcon(isPlayingOrLoading) {
@@ -350,26 +600,30 @@ export class RadioUI {
     if (this.activeStationId && this.activeStationId !== station?.id) {
       const prevRef = this.cardRefs.get(this.activeStationId);
       if (prevRef) {
-        prevRef.button.classList.remove('is-active', 'is-playing');
-        prevRef.button.setAttribute('aria-pressed', 'false');
+        prevRef.card.classList.remove('is-active', 'is-playing');
+        prevRef.playBtn.setAttribute('aria-pressed', 'false');
       }
     }
 
     if (!station) {
       this.activeStationId = null;
+      this.currentPlayerStation = null;
+      this.syncPlayerFavoriteButton();
       this.playerBarEl.hidden = true;
       document.body.classList.remove('has-player');
       return;
     }
 
     this.activeStationId = station.id;
+    this.currentPlayerStation = station;
     const currentRef = this.cardRefs.get(station.id);
     if (currentRef) {
-      currentRef.button.classList.add('is-active');
-      currentRef.button.classList.toggle('is-playing', status === 'playing');
-      currentRef.button.setAttribute('aria-pressed', 'true');
+      currentRef.card.classList.add('is-active');
+      currentRef.card.classList.toggle('is-playing', status === 'playing');
+      currentRef.playBtn.setAttribute('aria-pressed', 'true');
     }
 
+    this.syncPlayerFavoriteButton();
     this.playerBarEl.hidden = false;
     document.body.classList.add('has-player');
 

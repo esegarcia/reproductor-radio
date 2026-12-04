@@ -25,5 +25,6 @@ export const EPG_CACHE_KEY = 'rr_epg_v1';
 export const EPG_TTL_MS = 15 * 60 * 1000; // 15 minutos
 
 export const VOLUME_STORAGE_KEY = 'rr_volume_v1';
+export const FAVORITES_STORAGE_KEY = 'reproductor_radio_favorites_v1';
 export const FETCH_TIMEOUT_MS = 12000;
 export const EPG_REFRESH_UI_MS = 60 * 1000; // 1 minuto

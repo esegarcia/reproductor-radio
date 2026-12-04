@@ -47,22 +47,32 @@
         </div>
       </div>
 
-      <div class="search-box" role="search">
-        <label for="search-input" class="sr-only">Buscar emisora de radio</label>
-        <input
-          id="search-input"
-          type="search"
-          class="search-input"
-          placeholder="Buscar emisora (ej. Cadena SER, RNE, COPE…)"
-          autocomplete="off"
-          spellcheck="false"
-        >
+      <div class="search-controls">
+        <div class="search-box" role="search">
+          <label for="search-input" class="sr-only">Buscar emisora de radio</label>
+          <input
+            id="search-input"
+            type="search"
+            class="search-input"
+            placeholder="Buscar emisora (ej. Cadena SER, RNE, COPE…)"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button
+            id="search-clear"
+            type="button"
+            class="search-clear"
+            aria-label="Limpiar búsqueda"
+            hidden
+          ></button>
+        </div>
+
         <button
-          id="search-clear"
+          id="favorites-filter"
           type="button"
-          class="search-clear"
-          aria-label="Limpiar búsqueda"
-          hidden
+          class="btn-filter-favorites"
+          aria-pressed="false"
+          aria-label="Mostrar solo emisoras favoritas (0)"
         ></button>
       </div>
     </div>
@@ -73,9 +83,7 @@
 
     <ul id="station-list" class="station-list" aria-label="Listado alfabético de emisoras de España"></ul>
 
-    <p id="empty-state" class="empty-state" hidden>
-      No se encontraron emisoras que coincidan con tu búsqueda.
-    </p>
+    <div id="empty-state" class="empty-state" role="status" aria-live="polite" hidden></div>
   </main>
 
   <footer class="app-footer">
@@ -119,6 +127,13 @@
         </div>
 
         <div class="player-controls">
+          <button
+            id="player-favorite-toggle"
+            type="button"
+            class="btn-icon btn-favorite"
+            aria-pressed="false"
+            aria-label="Añadir emisora actual a favoritas"
+          ></button>
           <button
             id="player-play-toggle"
             type="button"

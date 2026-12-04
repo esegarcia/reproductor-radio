@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reproductor-radio-shell-v1';
+const CACHE_NAME = 'reproductor-radio-shell-v2';
 
 const STATIC_ASSETS = [
   './',
@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
   './js/catalog.js',
   './js/config.js',
   './js/epg.js',
+  './js/favorites.js',
   './js/player.js',
   './js/security.js',
   './js/ui.js',

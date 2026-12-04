@@ -136,7 +136,7 @@ function svgEl(tag, attrs = {}) {
 
 /**
  * Construye iconos SVG limpios exclusivamente mediante createElementNS.
- * @param {'radioFallback' | 'play' | 'pause' | 'volume' | 'mute' | 'arrowUp' | 'close' | 'refresh'} type
+ * @param {'radioFallback' | 'play' | 'pause' | 'volume' | 'mute' | 'arrowUp' | 'close' | 'refresh' | 'star'} type
  * @param {string} [className]
  * @returns {SVGSVGElement}
  */
@@ -275,6 +275,18 @@ export function createSvgIcon(type, className = '') {
           d: 'M20 12a8 8 0 1 1-2.34-5.66L20 8.5M20 4v4.5h-4.5',
           stroke: 'currentColor',
           'stroke-width': '2',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        })
+      );
+      break;
+    }
+    case 'star': {
+      svg.append(
+        svgEl('path', {
+          d: 'M12 3.4l2.63 5.33 5.88.85-4.25 4.15 1 5.85L12 16.82l-5.26 2.76 1-5.85-4.25-4.15 5.88-.85L12 3.4z',
+          stroke: 'currentColor',
+          'stroke-width': '1.9',
           'stroke-linecap': 'round',
           'stroke-linejoin': 'round',
         })
